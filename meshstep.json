@@ -1,0 +1,59 @@
+{
+    "name": "meshstep",
+    "version": "1.0.0",
+    "description": "STEP reader",
+    "filters": [
+        "stepdmx"
+    ],
+    "help": "This filter reads the 3D models of STEP files (ISO 10303), turns their exact surfaces into triangles and passes them on to mesh3d, which draws them as a picture or as an interactive scene.",
+    "support": [
+        "image"
+    ],
+    "sources": "https://github.com/Bevara/meshstep",
+    "projects": [
+        "gpac"
+    ],
+    "filter_source": {
+        "stepdmx": "dmx_step.c"
+    },
+    "extension": {
+        "stp": "img",
+        "step": "img",
+        "p21": "img"
+    },
+    "dependencies": {
+        "bevara:mesh3d": "^1.7.0"
+    },
+    "using": [
+        "mm_solver_minimal_1.0.1",
+        "mm_solver_minimal_1.0.8",
+        "mm_solver_minimal_1.0.9",
+        "mm_solver_1.0.1",
+        "mm_solver_1.0.2",
+        "mm_solver_1.0.3",
+        "mm_solver_1.0.4",
+        "mm_solver_1.0.5",
+        "mm_solver_1.0.6",
+        "mm_solver_1.0.7",
+        "mm_solver_1.0.8",
+        "mm_solver_1.0.9",
+        "mm_solver_1.0.10",
+        "mm_solver_1.0.11",
+        "mm_solver_1.0.14",
+        "mm_solver_1.0.15",
+        "mm_solver_1.0.17",
+        "mm_solver_1.0.18",
+        "mm_solver_1.0.19"
+    ],
+    "patents": {
+        "status": "royalty-free",
+        "note": "STEP is ISO 10303; its text format is ISO 10303-21",
+        "checked": "2026-12-27"
+    },
+    "Format": [
+        "STEP",
+        "AP203",
+        "AP214",
+        "AP242"
+    ]
+}
