@@ -25,49 +25,61 @@ static int by_value(const void *a, const void *b)
 	return x < y ? -1 : x > y;
 }
 
-int faces_open(Faces *f, const P21 *s)
+/* How large the points of one type of entity are together. */
+static int extent(const P21 *s, int type, double *size)
 {
-	double *at[3] = {NULL, NULL, NULL}, p[3];
+	double *at[3], p[3];
 	size_t i, n = 0;
 	int k;
+	*size = 0;
+	for (i = 0; i < s->n; i++)
+		n += s->e[i].type == type;
+	for (k = 0; k < 3; k++)
+		at[k] = malloc((n + 1) * sizeof(double));
+	if (at[0] && at[1] && at[2])
+	{
+		for (i = 0, n = 0; i < s->n; i++)
+			if (s->e[i].type == type && !geom_point(s, type == T_VERTEX_POINT ? p21_ref(s, p21_nth(s, p21_list(s, &s->e[i]), 1)) : &s->e[i], p))
+			{
+				for (k = 0; k < 3; k++)
+					at[k][n] = p[k];
+				n++;
+			}
+		/* a few points may be a kilometre away: they do not count */
+		for (k = 0; k < 3 && n; k++)
+		{
+			double whole, most;
+			qsort(at[k], n, sizeof(double), by_value);
+			whole = at[k][n - 1] - at[k][0];
+			most = (at[k][n - 1 - n / 10] - at[k][n / 10]) * 10;
+			if (whole > most && most > 0)
+				whole = most;
+			if (whole > *size)
+				*size = whole;
+		}
+		k = MESH_OK;
+	}
+	else
+		k = MESH_ERR_MEMORY;
+	free(at[0]);
+	free(at[1]);
+	free(at[2]);
+	return k;
+}
+
+int faces_open(Faces *f, const P21 *s)
+{
+	double all;
 	memset(f, 0, sizeof(*f));
 	f->s = s;
 	f->angle = 1;
 	f->budget = 6e6;
 	f->edge = calloc(s->n, sizeof(Edge));
-	if (!f->edge)
+	if (!f->edge || extent(s, T_VERTEX_POINT, &f->size) || extent(s, T_CARTESIAN_POINT, &all))
 		return MESH_ERR_MEMORY;
-	for (i = 0; i < s->n; i++)
-		n += s->e[i].type == T_VERTEX_POINT;
-	for (k = 0; k < 3; k++)
-		at[k] = malloc((n + 1) * sizeof(double));
-	if (!at[0] || !at[1] || !at[2])
-	{
-		for (k = 0; k < 3; k++)
-			free(at[k]);
-		return MESH_ERR_MEMORY;
-	}
-	for (i = 0, n = 0; i < s->n; i++)
-		if (s->e[i].type == T_VERTEX_POINT && !geom_point(s, p21_ref(s, p21_nth(s, p21_list(s, &s->e[i]), 1)), p))
-		{
-			for (k = 0; k < 3; k++)
-				at[k][n] = p[k];
-			n++;
-		}
-	/* a few points may be a kilometre away: they do not count */
-	for (k = 0; k < 3 && n; k++)
-	{
-		double whole, most;
-		qsort(at[k], n, sizeof(double), by_value);
-		whole = at[k][n - 1] - at[k][0];
-		most = (at[k][n - 1 - n / 10] - at[k][n / 10]) * 10;
-		if (whole > most && most > 0)
-			whole = most;
-		if (whole > f->size)
-			f->size = whole;
-	}
-	for (k = 0; k < 3; k++)
-		free(at[k]);
+	/* a disc has one vertex, or two in the same place */
+	if (f->size < all * 0.01)
+		f->size = all;
 	if (!(f->size > 0))
 		f->size = 1;
 	f->tol = f->size / 2500;
@@ -922,6 +934,8 @@ static int fill(Work *w)
 				d = fabs(v_dot(m, z));
 				if (!(d > w->f->tol * 1.6) || w->f->budget <= 0 || c->np > 60000)
 					continue;
+				/* it is on a side of this one */
+				c->last = (int)t;
 				r = add_point(w, q, NULL);
 				if (r < 0)
 					return MESH_ERR_MEMORY;

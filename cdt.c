@@ -179,8 +179,9 @@ static int better(const Cdt *c, int t, int i, int s)
  * until none has a point in its circle. */
 static void settle(Cdt *c, int p, size_t n)
 {
-	size_t left = 100000;
-	while (n && left-- && !c->err)
+	/* points almost in line may turn the same sides for ever */
+	size_t left = c->nt * 2 + 100;
+	while (n && left-- && !c->err && c->work-- > 0)
 	{
 		const int t = c->stack[--n];
 		int i, j, u;
@@ -225,7 +226,7 @@ static int put(Cdt *c, double x, double y, double apart)
 				worst = i;
 			}
 		}
-		if (worst < 0 || !steps--)
+		if (worst < 0 || !steps-- || c->work-- <= 0)
 			break;
 		t = a->n[worst];
 	}

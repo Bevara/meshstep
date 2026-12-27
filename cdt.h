@@ -27,7 +27,7 @@ typedef struct
 	size_t cstack;
 	int last;
 	double eps;            /* points closer than this are one */
-	long work;             /* the steps that may still be made to put lines in */
+	long work;             /* the steps that may still be made */
 	int err;               /* out of memory */
 } Cdt;
 

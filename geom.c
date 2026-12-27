@@ -157,6 +157,90 @@ static int read_knots(const P21 *s, Knots *k, const char *mult, const char *knot
 	return k->hi > k->lo ? MESH_OK : MESH_ERR_BITSTREAM;
 }
 
+/* Between knots where only the points meet, the parameter may go at any speed without
+ * changing the shape. Files may have a metre in one unit beside a millimetre in a
+ * thousand: then each part is given its length, or what is looked for by steps of the
+ * parameter would miss it. rows splines of k->n points, each step after the last. */
+static void even_knots(Knots *k, const double (*cp)[4], int rows, size_t row, size_t step)
+{
+	const int last = k->n + k->deg;
+	double *from, *length, at, whole = 0, slow = FAR, fast = 0;
+	int *to, i, j, n = 0, m;
+	if (k->k[0] < k->lo || k->k[last] > k->hi)
+		return;
+	from = malloc((size_t)(k->n + 2) * 2 * sizeof(double));
+	to = malloc((size_t)(k->n + 2) * sizeof(int));
+	if (from && to)
+	{
+		length = from + k->n + 2;
+		for (i = 0; i <= last; i = j)
+		{
+			for (j = i + 1; j <= last && k->k[j] == k->k[i]; j++)
+				;
+			/* the point it goes through is the one before */
+			if (j - i >= k->deg)
+			{
+				from[n] = k->k[i];
+				to[n++] = i ? i - 1 : 0;
+			}
+		}
+		for (i = 0; i + 1 < n; i++)
+		{
+			length[i] = 0;
+			for (m = 0; m < rows; m++)
+			{
+				double l = 0;
+				for (j = to[i]; j < to[i + 1] && j + 1 < k->n; j++)
+				{
+					const double *a = cp[(size_t)m * row + (size_t)j * step], *b = cp[(size_t)m * row + (size_t)(j + 1) * step];
+					double d[3];
+					int c;
+					for (c = 0; c < 3; c++)
+						d[c] = b[c] / b[3] - a[c] / a[3];
+					l += sqrt(v_dot(d, d));
+				}
+				length[i] = larger(length[i], l);
+			}
+			whole += length[i];
+		}
+		for (i = 0; i + 1 < n; i++)
+		{
+			length[i] = larger(length[i], whole * 1e-6);
+			slow = smaller(slow, length[i] / (from[i + 1] - from[i]));
+			fast = larger(fast, length[i] / (from[i + 1] - from[i]));
+		}
+		if (n > 2 && fast > 8 * slow && isfinite(fast) && whole > 0)
+		{
+			at = 0;
+			for (i = 0, j = 0; i + 1 < n; i++)
+			{
+				const double w = length[i] / (from[i + 1] - from[i]);
+				for (; j <= last && k->k[j] < from[i + 1]; j++)
+					k->k[j] = at + (k->k[j] - from[i]) * w;
+				at += length[i];
+			}
+			for (; j <= last; j++)
+				k->k[j] = at;
+			k->lo = 0;
+			k->hi = at;
+		}
+	}
+	free(from);
+	free(to);
+}
+
+/* The same for a whole curve. */
+static void even_curve(Curve *c)
+{
+	if (c->kind != C_SPLINE || c->lo != c->u.lo || c->hi != c->u.hi)
+		return;
+	even_knots(&c->u, (const double(*)[4])c->cp, 1, 0, 1);
+	c->lo = c->u.lo;
+	c->hi = c->u.hi;
+	if (c->period > 0)
+		c->period = c->hi - c->lo;
+}
+
 static int spline_kind(int type)
 {
 	return type == T_UNIFORM_CURVE || type == T_UNIFORM_SURFACE ? 0 : type == T_QUASI_UNIFORM_CURVE || type == T_QUASI_UNIFORM_SURFACE ? 1 : 2;
@@ -465,7 +549,12 @@ static int read_curve(const P21 *s, const P21Entity *e, double angle, Curve *c, 
 int geom_curve(const P21 *s, const P21Entity *e, double angle, Curve *c)
 {
 	memset(c, 0, sizeof(*c));
-	return read_curve(s, e, angle, c, 0);
+	{
+		const int err = read_curve(s, e, angle, c, 0);
+		if (!err)
+			even_curve(c);
+		return err;
+	}
 }
 
 void geom_free_curve(Curve *c)
@@ -570,6 +659,8 @@ static int spline_surface(const P21 *s, const P21Entity *e, Surface *f)
 		r = p21_next(s, r);
 		q = q ? p21_next(s, q) : NULL;
 	}
+	even_knots(&f->u, (const double(*)[4])f->cp, f->v.n, 1, (size_t)f->v.n);
+	even_knots(&f->v, (const double(*)[4])f->cp, f->u.n, (size_t)f->v.n, 1);
 	f->lo[0] = f->u.lo;
 	f->hi[0] = f->u.hi;
 	f->lo[1] = f->v.lo;
@@ -744,6 +835,7 @@ static int read_surface(const P21 *s, const P21Entity *e, double angle, Surface 
 		err = read_curve(s, p21_ref(s, p21_nth(s, l, 1)), angle, &f->c, 0);
 		if (err)
 			return err;
+		even_curve(&f->c);
 		if (!v || v->type != T_VECTOR || geom_point(s, p21_ref(s, p21_nth(s, p21_list(s, v), 1)), f->dir) || !(v_unit(f->dir) > 0))
 			return MESH_ERR_BITSTREAM;
 		f->period[0] = f->c.period;
@@ -761,6 +853,7 @@ static int read_surface(const P21 *s, const P21Entity *e, double angle, Surface 
 			err = geom_frame(s, p21_ref(s, p21_nth(s, l, 2)), &f->f);
 		if (err)
 			return err;
+		even_curve(&f->c);
 		f->period[0] = 2 * PI;
 		f->period[1] = f->c.period;
 		if (f->c.bounded)
